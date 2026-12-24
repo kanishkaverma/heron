@@ -3,9 +3,8 @@ updates:
   # Workflow actions are pinned to commit SHAs (with the version in a comment);
   # this keeps the pins current. One grouped PR per week.
   - package-ecosystem: github-actions
-    directories:
-      - /
-      - /.github/actions/*
+    # Not /.github/actions/*: no workflow in this fork uses those.
+    directory: /
     schedule:
       interval: weekly
     groups:

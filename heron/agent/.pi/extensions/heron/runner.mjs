@@ -387,6 +387,8 @@ function noteChats(e) {
 const WAIT_NUDGES = 3; // tell the agent to wait at most this often; then just wait
 const MAX_WAIT_MS = 4 * 3600 * 1000; // give up waiting on background work after this
 const GRACE_MS = 20000; // after the work ends, let a Monitor's notice start a turn first
+const SLOW_AFTER_MS = 60000; // a wait longer than this is checked every SLOW_CHECK_MS: a check
+const SLOW_CHECK_MS = 10000; // runs ps, lsof and maybe a zeron mcp, and a wait can last hours
 
 const waitNote = (live) => live.map((w) => `- ${w.what}`).join("\n");
 const nudgeText = (live) =>
@@ -425,6 +427,7 @@ function runOnce(model, text) {
     let liveAtSettle = -1; // the settle count when live work was last seen
     let finishing = false;
     let checking = false;
+    let checkedAt = 0;
     child = spawn(pi, args, { cwd: file("work"), env, stdio: ["pipe", "pipe", "pipe"] });
     const send = (cmd) => {
       try {
@@ -448,6 +451,7 @@ function runOnce(model, text) {
     const check = async () => {
       if (busy || finishing || checking) return;
       checking = true;
+      checkedAt = Date.now();
       try {
         if (stopped || errorText) return finish(); // a model error: the caller may retry on another model
         const live = await liveWork();
@@ -492,6 +496,9 @@ function runOnce(model, text) {
     };
     const timer = setInterval(() => {
       trackProcesses();
+      const now = Date.now();
+      const longWait = waitingSince && !workEndedAt && now - waitingSince > SLOW_AFTER_MS;
+      if (longWait && !stopped && now - checkedAt < SLOW_CHECK_MS) return;
       check();
     }, 2000);
     child.stdin.on("error", () => {});

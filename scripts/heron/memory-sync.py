@@ -28,7 +28,8 @@ FOLDERS = [
      # Build output (a repo a task built in its work folder) never syncs: one
      # cargo target/ is tens of thousands of files and stalls every other task.
      ["(?d)session", "(?d)events.jsonl", "(?d)stderr.log", "*.tmp", "(?d).DS_Store",
-      "(?d)node_modules", "(?d)target", "(?d)DerivedData", "(?d).build"]),
+      "(?d)node_modules", "(?d)target", "(?d)DerivedData", "(?d).build",
+      "(?d)*.xcresult", "(?d).venv", "(?d)__pycache__"]),
     ("heron-shared", "Heron shared Pi setup", os.path.join(HOME, ".heron", "shared"),
      ["node_modules", "*.incoming", ".*.json.tmp", "(?d).DS_Store"]),
 ]

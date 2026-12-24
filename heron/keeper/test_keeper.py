@@ -481,6 +481,83 @@ class PiSync(unittest.TestCase):
         self.assertEqual(offsets, [60, 60 + K.PI_SYNC_EVERY, 60 + 2 * K.PI_SYNC_EVERY])
 
 
+class McpReuseTest(unittest.TestCase):
+    """tick keeps one zeron mcp process instead of starting one every time."""
+
+    def setUp(self):
+        test = self
+        self.made, self.scheduled = [], []
+        self.engine_up = True
+
+        class Client:
+            def __init__(self):
+                if not test.engine_up:
+                    raise RuntimeError("no engine")
+                self.dead = self.closed = False
+                test.made.append(self)
+
+            def tool(self, name, args=None):
+                if self.dead or not test.engine_up:
+                    raise RuntimeError("zeron mcp closed")
+                return {"devices": [{"id": "id-air", "name": AIR, "local": True}]}
+
+            def close(self):
+                self.closed = True
+
+        self.exe = tempfile.NamedTemporaryFile()
+        self.addCleanup(self.exe.close)
+        fakes = {"Mcp": Client, "zeron_exe": lambda: self.exe.name, "keep_chat": lambda *a: None,
+                 "schedule": lambda devices, *a: self.scheduled.append(devices), "sync_board": lambda me: None,
+                 "log": lambda *a: None}
+        for name, fake in fakes.items():
+            self.addCleanup(setattr, K, name, getattr(K, name))
+            setattr(K, name, fake)
+        self.state = {}
+
+    def tick(self):
+        K.tick(CFG, self.state)
+
+    def test_one_client_serves_many_ticks(self):
+        for _ in range(50):
+            self.tick()
+        self.assertEqual(len(self.made), 1)
+        self.assertFalse(self.made[0].closed)
+        self.assertEqual(len(self.scheduled), 50)
+
+    def test_a_dead_client_is_replaced_in_the_same_tick(self):
+        self.tick()
+        self.made[0].dead = True
+        self.tick()
+        self.assertEqual(len(self.made), 2)
+        self.assertTrue(self.made[0].closed)
+        self.assertIsNotNone(self.scheduled[-1])
+
+    def test_an_updated_zeron_gets_a_new_client(self):
+        self.tick()
+        os.utime(self.exe.name, ns=(1, 1))
+        self.tick()
+        self.assertEqual(len(self.made), 2)
+        self.assertTrue(self.made[0].closed)
+
+    def test_engine_down_schedules_blind_then_recovers(self):
+        self.tick()
+        self.engine_up = False
+        self.tick()
+        self.assertIsNone(self.scheduled[-1])
+        self.engine_up = True
+        self.tick()
+        self.assertIsNotNone(self.scheduled[-1])
+
+    def test_a_failure_mid_tick_drops_the_client(self):
+        def boom(*a):
+            raise RuntimeError("boom")
+        K.keep_chat = boom
+        with self.assertRaises(RuntimeError):
+            self.tick()
+        self.assertTrue(self.made[0].closed)
+        self.assertNotIn("mcp", self.state)
+
+
 class PiSyncSkipTest(unittest.TestCase):
     """pi_sync.share: a skill removed on purpose (skip_skills) stays removed."""
 

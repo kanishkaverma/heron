@@ -544,9 +544,35 @@ def sync_board(me):
             board_state["rendered"] = now
 
 
+def drop_mcp(state):
+    mcp = state.pop("mcp", None)
+    if mcp:
+        mcp.close()
+
+
+def connect(state):
+    """The MCP client, kept between ticks: (mcp, devices). devices is None on a
+    new client. One that died, lost the engine or runs an older zeron than the
+    installed one is replaced, so a failure here means what it always did."""
+    try:
+        build = os.stat(zeron_exe()).st_mtime_ns
+    except OSError:
+        build = None
+    mcp = state.get("mcp")
+    if mcp and state.get("mcp_build") == build:
+        try:
+            return mcp, mcp.tool("list_devices")["devices"]
+        except Exception:
+            pass
+    drop_mcp(state)
+    state["mcp"] = Mcp()
+    state["mcp_build"] = build
+    return state["mcp"], None
+
+
 def tick(cfg, state):
     try:
-        mcp = Mcp()
+        mcp, devices = connect(state)
     except Exception as e:
         log("zeron unreachable:", str(e)[:200])
         if state.get("me"):
@@ -557,7 +583,8 @@ def tick(cfg, state):
                 log("board error:", str(e)[:200])
         return
     try:
-        devices = mcp.tool("list_devices")["devices"]
+        if devices is None:
+            devices = mcp.tool("list_devices")["devices"]
         me = next(d for d in devices if d.get("local"))
         state["me"] = me
         offline = cfg["offline_secs"]
@@ -571,11 +598,10 @@ def tick(cfg, state):
             except Exception as e:
                 log("board error:", str(e)[:200])
     except Exception as e:
+        drop_mcp(state)
         if state.get("me"):
             schedule(None, state["me"], None, cfg)
         raise e
-    finally:
-        mcp.close()
 
 
 NUDGE = "\u27f3 Background results are ready."
@@ -696,6 +722,7 @@ def main():
         except Exception as e:
             log("error:", str(e)[:300])
         if once:
+            drop_mcp(state)
             break
         try:
             maybe_pi_sync(state)

@@ -79,7 +79,14 @@ function load(id, dir = path.join(ROOT, id)) {
   };
 }
 
-function allThreads() {
+/** Already reported: these stay on disk for good, so check this before reading the rest. */
+function delivered(id) {
+  const dir = path.join(ROOT, id);
+  const { req } = readJson(path.join(dir, "request.json"), { req: 1 });
+  return fs.existsSync(path.join(dir, `notified-${req}`));
+}
+
+function allThreads(skip = (_id) => false) {
   let names = [];
   try {
     names = fs.readdirSync(ROOT);
@@ -87,6 +94,7 @@ function allThreads() {
     return [];
   }
   return names
+    .filter((id) => !skip(id))
     .map((id) => load(id))
     .filter(Boolean)
     .sort((a, b) => (b.spec.createdAt || 0) - (a.spec.createdAt || 0));
@@ -233,9 +241,8 @@ function markDelivered(t) {
 
 function finishedUnreported() {
   const mine = chatId();
-  return allThreads().filter((t) => {
+  return allThreads(delivered).filter((t) => {
     if (!FINAL.has(stateOf(t))) return false;
-    if (fs.existsSync(path.join(t.dir, `notified-${t.request.req}`))) return false;
     if (deliveringFresh(t)) return false;
     // A task belongs to the chat that started it.
     return !t.spec.chat || !mine || t.spec.chat === mine;

@@ -15,7 +15,17 @@ name: Heron iOS
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md', 'docs/**']
+    # Only what the app is built from. The keeper, the agent and scripts/heron
+    # can't change it, and each run is two macOS jobs.
+    paths:
+      - 'apps/ios/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - 'scripts/ios/**'
+      - '.github/workflows/heron-ios.yml'
+      - '!**.md'
   workflow_dispatch:
 
 permissions:
